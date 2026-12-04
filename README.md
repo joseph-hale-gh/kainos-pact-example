@@ -75,7 +75,7 @@ This is a **Yarn Workspace monorepo**, allowing:
 
 ### Prerequisites
 
-- Node.js 16+ and npm/yarn
+- Node.js 22.x (or later) and npm/yarn
 - TypeScript 5+
 
 ### Installation
@@ -111,10 +111,10 @@ yarn test:provider
 ```
 
 **What happens:**
-1. Provider API starts on `http://localhost:3001`
+1. Provider API starts on a random free port (via port 0)
 2. Pact Verifier loads `KainosWebsiteFrontend-KainosWebsiteContentAPI.json`
 3. For each interaction in the pact:
-   - Sets up provider state (e.g., "a case study exists")
+   - Sets up provider state (e.g., "a case study with ID case-study-001 exists")
    - Makes the HTTP request defined in the contract
    - Verifies the response matches the expected structure
 4. Reports pass/fail for each interaction
@@ -139,12 +139,14 @@ npm run provider:start
 yarn provider:start
 ```
 
-Server runs on `http://localhost:3001` with these endpoints:
+Server runs on `http://localhost:3001` (or set via `PORT` environment variable) with these endpoints:
 - `POST /content/case-study` — Publish a case study
 - `POST /content/team-member` — Add a team member profile
 - `POST /content/blog-article` — Publish a blog article
 - `GET /content/:id` — Retrieve any content by ID
 - `GET /health` — Health check
+
+**Note:** The provider tests use port 0 to avoid conflicts. The manual server defaults to port 3001.
 
 **Example: Publish a Case Study**
 
@@ -182,7 +184,37 @@ curl -X POST http://localhost:3001/content/case-study \
 
 ---
 
-## How PACT Works in This Project
+## Automated Testing with GitHub Actions
+
+This project includes a **GitHub Actions CI/CD workflow** (`.github/workflows/contract-tests.yml`) that automatically:
+
+1. **Installs dependencies** across consumer and provider packages
+2. **Runs consumer tests** → Generates pact file
+3. **Runs provider verification** → Verifies pact against real provider
+4. **Uploads pact files** as artifacts for inspection
+
+### How It Works
+
+**On every push to `main` or `develop`** (or on pull requests):
+
+```yaml
+jobs:
+  contract-tests:
+    - Install dependencies
+    - Run: npm run test:consumer    # Generates pact
+    - Run: npm run test:provider    # Verifies pact
+    - Upload: pact files as artifacts
+```
+
+**To view workflow results:**
+1. Go to your repository on GitHub
+2. Click the **"Actions"** tab
+3. Select the "Contract Testing" workflow
+4. See ✅ (passed) or ❌ (failed) for each run
+
+This ensures contract compatibility is verified automatically on every commit, without manual intervention.
+
+---
 
 ### 1. Consumer Tests (`packages/consumer/test/consumer.pact.spec.ts`)
 
@@ -193,7 +225,7 @@ Consumer tests define what the frontend expects from the content API:
 // with this payload to return status 201"
 await pact
   .addInteraction()
-  .given('provider is ready')
+  .given('case study creation is allowed')
   .uponReceiving('a request to publish a case study')
   .withRequest('POST', '/content/case-study', (builder) => {
     builder
@@ -210,10 +242,10 @@ await pact
       .jsonBody({
         success: true,
         data: {
-          id: Matchers.regex(/^\w+$/),  // Matches any alphanumeric ID
-          title: 'Digital Transformation for Retail Client',
+          id: MatchersV3.regex(/^\w+$/, 'abc123'),  // Matches any alphanumeric ID
+          title: MatchersV3.string('Digital Transformation for Retail Client'),
           // ... fields
-          lastUpdated: Matchers.iso8601DateTime(),  // Matches ISO 8601 datetimes
+          lastUpdated: MatchersV3.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/, '2024-01-15T10:00:00Z'),
         },
       });
   })
@@ -227,8 +259,8 @@ await pact
 
 **Key Concepts:**
 
-- **State Handler** (`given('provider is ready')`): Tells the provider to set up test data before verification
-- **Matcher** (`Matchers.regex(...)`, `Matchers.iso8601DateTime()`): Flexible expectations (not brittle to specific values)
+- **State Handler** (`given('case study creation is allowed')`): Tells the provider what test data to set up before verification
+- **Matcher** (`MatchersV3.regex()`, `MatchersV3.string()`): Flexible expectations using the modern Pact V4 API, matching patterns instead of brittle specific values
 - **Mock Server**: Pact runs a mock server; consumer makes real HTTP requests to it
 - **Pact Generation**: After the test, Pact generates the pact file containing all defined interactions
 
@@ -243,7 +275,7 @@ This is the **contract** — a JSON file documenting all interactions:
   "interactions": [
     {
       "description": "a request to publish a case study",
-      "providerState": "provider is ready",
+      "providerState": "case study creation is allowed",
       "request": {
         "method": "POST",
         "path": "/content/case-study",
@@ -255,7 +287,7 @@ This is the **contract** — a JSON file documenting all interactions:
           "success": true,
           "data": {
             "id": { "pact:matcher": { "match": "regex", "regex": "^\\w+$" } },
-            "lastUpdated": { "pact:matcher": { "match": "date-time" } },
+            "lastUpdated": { "pact:matcher": { "match": "regex", "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$" } },
             ...
           }
         }
@@ -275,31 +307,40 @@ Provider tests load the pact and verify the real provider satisfies it:
 ```typescript
 // Important: State handlers must be synchronized with consumer test expectations
 const verifier = new Verifier({
-  providerBaseUrl: 'http://localhost:3001',
-  pactUrls: ['./packages/consumer/pacts/KainosWebsiteFrontend-KainosWebsiteContentAPI.json'],
+  providerBaseUrl: providerUrl,  // Dynamically determined (port 0)
+  pactUrls: [pactFilePath],      // Resolved relative to __dirname
   stateHandlers: {
-    'provider is ready': async () => {
+    'case study creation is allowed': async () => {
       // Set up test data before each interaction
-      clearState();
+      stateManager.loadState('case study creation is allowed');
       return Promise.resolve();
     },
-    'a case study exists': async () => {
-      clearState();
-      getProviderState('a case study exists');
+    'a case study with ID case-study-001 exists': async () => {
+      stateManager.loadState('a case study with ID case-study-001 exists');
       return Promise.resolve();
     },
     // ... more state handlers
   },
+  providerVersion: process.env.GIT_COMMIT || 'dev',
+  providerVersionBranch: process.env.GIT_BRANCH || 'main',
+  publishVerificationResult: process.env.PACT_BROKER_ENABLED === 'true',
 });
 
 return verifier.verifyProvider();
 ```
 
+**Key Details:**
+
+- **Dynamic Port**: Provider starts on a random free port (`port 0`) to avoid conflicts
+- **Correct Path Resolution**: Pact file path is resolved relative to the test file, not `process.cwd()`
+- **Data-Driven States**: State handlers use `TestStateManager` to inject test data into the in-memory store
+- **Pact Broker Ready**: Configuration includes `providerVersion`, `providerVersionBranch`, and `publishVerificationResult` for future Pact Broker integration
+
 **Process:**
 
 1. Verifier reads the pact JSON
 2. For each interaction:
-   - Calls the state handler (e.g., pre-populate test data)
+   - Calls the state handler to set up test data
    - Makes the HTTP request defined in the contract
    - Verifies the response matches the expected matchers
 3. Reports success/failure
@@ -344,9 +385,16 @@ interface CaseStudy {
   publishedDate: string;     // ISO 8601: "2024-01-15"
   lastUpdated: string;       // ISO 8601 datetime: "2024-01-15T10:00:00Z"
 }
+
+interface ApiResponse<T> {
+  success: boolean;
+  data?: T;
+  error?: string;
+  errors?: Array<{ field: string; message: string }>;
+}
 ```
 
-Similar structures exist for `TeamMember` and `BlogArticle`.
+Similar structures exist for `TeamMember` and `BlogArticle`. The `ApiResponse` wraps all API responses, with optional `error` and `errors` fields for validation/error cases.
 
 ---
 
@@ -361,11 +409,13 @@ willRespondWith: {
 }
 ```
 
-**Robust (matchers):**
+**Robust (MatchersV3 — Pact V4 API):**
 ```typescript
 willRespondWith: {
   body: { 
-    id: Matchers.regex(/^\w+$/)  // Matches any alphanumeric ID
+    id: MatchersV3.regex(/^\w+$/, 'abc123'),     // Matches any alphanumeric ID
+    title: MatchersV3.string('Case Study Title'),  // Matches any string
+    created: MatchersV3.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/, '2024-01-15T10:00:00Z'), // ISO datetime
   }
 }
 ```
@@ -538,7 +588,7 @@ Read [PACT_REAL_WORLD_PATTERNS.md](./PACT_REAL_WORLD_PATTERNS.md) to understand 
 
 ### "EADDRINUSE: address already in use :::3001"
 
-Provider port 3001 is already in use:
+**For manual provider server** (`npm run provider:start`), port 3001 is already in use:
 
 ```bash
 # Kill process using port 3001
@@ -546,6 +596,8 @@ lsof -ti:3001 | xargs kill -9
 # or
 npx kill-port 3001
 ```
+
+**Note:** Provider tests use `port 0` (OS picks a free port automatically), so this error shouldn't occur during `npm run test:provider`.
 
 ### "Pact file not found"
 
