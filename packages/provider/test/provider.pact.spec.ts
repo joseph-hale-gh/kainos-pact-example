@@ -55,7 +55,7 @@ describe('Kainos Website Provider Pact Verification', () => {
 
   describe('Provider Verification', () => {
     it('verifies that the provider meets all consumer expectations', async () => {
-      // Resolve pact file path relative to this test file, not process.cwd()
+      // Resolve pact file path relative to this test file
       // This ensures it works regardless of where npm test is invoked from
       const pactFilePath = path.resolve(
         __dirname,
