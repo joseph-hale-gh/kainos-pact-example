@@ -4,7 +4,7 @@ import {
   TeamMember,
   BlogArticle,
   ApiResponse,
-} from '../../provider/src/types';
+} from './types';
 
 /**
  * WebsiteContentClient provides methods to interact with the Kainos website content API.

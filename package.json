@@ -23,13 +23,5 @@
     "ts-jest": "^29.1.1",
     "ts-node": "^10.9.2",
     "typescript": "^5.3.3"
-  },
-  "dependencies": {
-    "gitbash": "^3.2.0"
-  },
-  "allowScripts": {
-    "gitbash@3.2.0": true,
-    "@scarf/scarf@1.4.0": true,
-    "fsevents@2.3.3": true
   }
 }
