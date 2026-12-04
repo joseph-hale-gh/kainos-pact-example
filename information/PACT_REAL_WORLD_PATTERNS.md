@@ -11,13 +11,23 @@ This document explains how PACT contract testing is used in production environme
 
 ## Current Setup (Monorepo Pattern)
 
-Your current test uses local file paths:
+Your current test uses correctly resolved paths (relative to test file):
 
 ```typescript
-const pactFilesPath = path.resolve(process.cwd(), '../consumer/pacts');
+const pactFilePath = path.resolve(
+  __dirname,
+  '../../consumer/pacts/KainosWebsiteFrontend-KainosWebsiteContentAPI.json'
+);
 const verifier = new Verifier({
-  pactUrls: [path.join(pactFilesPath, 'KainosWebsiteFrontend-KainosWebsiteContentAPI.json')],
-  // ...
+  providerBaseUrl: providerUrl,  // port 0 for testing
+  pactUrls: [pactFilePath],
+  stateHandlers: {
+    'case study creation is allowed': async () => {
+      stateManager.loadState('case study creation is allowed');
+      return Promise.resolve();
+    },
+    // ... more handlers
+  },
 });
 ```
 
@@ -25,10 +35,11 @@ const verifier = new Verifier({
 - ✅ Simple to set up and understand
 - ✅ Perfect for learning PACT concepts
 - ✅ Easy cross-package imports and debugging
+- ✅ CI/CD pipeline included (.github/workflows/contract-tests.yml)
 - ❌ Tight coupling: both services must be in the same repo
-- ❌ Consumer and provider teams cannot work independently
-- ❌ No "Can I Deploy?" verification
-- ❌ Scales poorly with multiple teams/services
+- ❌ Consumer and provider teams cannot work independently (would need Pact Broker)
+- ❌ No "Can I Deploy?" verification (would need Pact Broker)
+- ❌ Scales poorly with multiple teams/services (would need Pact Broker)
 
 ---
 

@@ -70,11 +70,16 @@ await pact
 ```typescript
 // Provider says: "I will verify I can satisfy all these contracts"
 const verifier = new Verifier({
-  providerBaseUrl: 'http://localhost:3001',
-  pactUrls: ['./packages/consumer/pacts/...json'],
+  providerBaseUrl: providerUrl,  // Dynamically determined (port 0 for testing)
+  pactUrls: [pactFilePath],      // Correctly resolved path
   stateHandlers: {
-    'provider is ready': () => {
-      // Set up test data
+    'case study creation is allowed': async () => {
+      stateManager.loadState('case study creation is allowed');
+      return Promise.resolve();
+    },
+    'a case study with ID case-study-001 exists': async () => {
+      stateManager.loadState('a case study with ID case-study-001 exists');
+      return Promise.resolve();
     }
   }
 });
@@ -122,9 +127,13 @@ Both teams confident → independent deployment
 body: { id: "abc123" }  // Fails if ID format changes
 ```
 
-**Robust:**
+**Robust (MatchersV3 — Pact V4 API):**
 ```typescript
-body: { id: Matchers.regex(/^\w+$/) }  // Any alphanumeric ID
+body: { 
+  id: MatchersV3.regex(/^\w+$/, 'abc123'),     // Any alphanumeric ID
+  title: MatchersV3.string('My Title'),          // Any string
+  created: MatchersV3.regex(/^\d{4}-\d{2}-\d{2}T/, '2024-01-15T10:00:00Z')  // ISO datetime
+}
 ```
 
 ### 3. Provider States (Pre-Condition Setup)
@@ -176,14 +185,29 @@ POST /your-endpoints/model2
 GET /your-endpoints/:id
 ```
 
-### Step 3: Update Consumer Tests
+### Step 3: Update Provider States
+
+Before:
+```typescript
+given('provider is ready')  // Generic state
+given('a case study exists')
+```
+
+Your States:
+```typescript
+given('creation is allowed')
+given('a user with ID user-123 exists')
+given('no data exists for ID not-found')
+```
+
+### Step 4: Update Consumer Tests
 
 Rename test interactions to match your API:
 ```typescript
 it('should create a your-model successfully', async () => {
   await pact
     .addInteraction()
-    .given('provider is ready')
+    .given('creation is allowed')
     .uponReceiving('a request to create a your-model')
     .withRequest('POST', '/your-endpoints/model1', (builder) => {
       // Your payload
@@ -192,7 +216,7 @@ it('should create a your-model successfully', async () => {
 });
 ```
 
-### Step 4: Update Provider Implementation
+### Step 5: Update Provider Implementation
 
 Implement your endpoints to satisfy the contracts.
 
