@@ -2,7 +2,7 @@
 // These types represent content models for the Kainos marketing website
 
 export interface CaseStudy {
-  id?: number;
+  id?: string;
   title: string;
   client: string;
   industry: string;
