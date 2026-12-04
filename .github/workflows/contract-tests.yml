@@ -34,7 +34,7 @@ jobs:
 
       - name: Upload pact files
         if: always()
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: pacts-${{ matrix.node-version }}
           path: packages/consumer/pacts/
