@@ -6,24 +6,18 @@ import {
   ApiResponse,
   ValidationError,
 } from './types';
+import { DataStore, InMemoryDataStore } from './dataStore';
 
 const app: Express = express();
 const PORT = process.env.PORT || 3001;
 
-// In-memory storage for Kainos website content
-// In production, this would connect to a CMS or database
-interface StoredContent {
-  id: string;
-  type: 'case-study' | 'team-member' | 'blog-article';
-  data: CaseStudy | TeamMember | BlogArticle;
-}
-
-const content: Map<string, StoredContent> = new Map();
+// Injected data store (can be replaced with database in production)
+let dataStore: DataStore = new InMemoryDataStore();
 
 // Middleware
 app.use(express.json());
 
-// Utility: Generate UUID
+// Utility: Generate random alphanumeric ID
 function generateId(): string {
   return Math.random().toString(36).substring(2, 11);
 }
@@ -91,7 +85,7 @@ app.post('/content/case-study', (req: Request, res: Response): void => {
     lastUpdated: new Date().toISOString(),
   };
 
-  content.set(id, { id, type: 'case-study', data: caseStudy });
+  dataStore.set(id, { id, type: 'case-study', data: caseStudy });
 
   res.status(201).json({
     success: true,
@@ -119,7 +113,7 @@ app.post('/content/team-member', (req: Request, res: Response): void => {
     lastUpdated: new Date().toISOString(),
   };
 
-  content.set(id, { id, type: 'team-member', data: teamMember });
+  dataStore.set(id, { id, type: 'team-member', data: teamMember });
 
   res.status(201).json({
     success: true,
@@ -147,7 +141,7 @@ app.post('/content/blog-article', (req: Request, res: Response): void => {
     lastUpdated: new Date().toISOString(),
   };
 
-  content.set(id, { id, type: 'blog-article', data: article });
+  dataStore.set(id, { id, type: 'blog-article', data: article });
 
   res.status(201).json({
     success: true,
@@ -158,7 +152,7 @@ app.post('/content/blog-article', (req: Request, res: Response): void => {
 // GET /content/:id - Retrieve any content item by ID
 app.get('/content/:id', (req: Request, res: Response): void => {
   const { id } = req.params;
-  const item = content.get(id);
+  const item = dataStore.get(id);
 
   if (!item) {
     res.status(404).json({
@@ -179,75 +173,10 @@ app.get('/health', (_req: Request, res: Response) => {
   res.status(200).json({ status: 'ok' });
 });
 
-// Provider state handlers for PACT testing
-// These functions initialize test data before each contract verification
-export function getProviderState(state: string): void {
-  switch (state) {
-    case 'a case study exists':
-      {
-        const id = 'case-study-001';
-        const caseStudy: CaseStudy = {
-          id,
-          title: 'Digital Transformation for Retail Client',
-          client: 'Major Retail Chain',
-          industry: 'Retail',
-          description: 'Modernized legacy POS system to cloud-based e-commerce platform',
-          technologies: ['AWS', 'TypeScript', 'React', 'Node.js'],
-          outcome: 'Increased online sales by 150%, reduced system downtime by 95%',
-          publishedDate: '2024-01-15',
-          lastUpdated: new Date().toISOString(),
-        };
-        content.set(id, { id, type: 'case-study', data: caseStudy });
-      }
-      break;
-
-    case 'a team member profile exists':
-      {
-        const id = 'team-001';
-        const teamMember: TeamMember = {
-          id,
-          firstName: 'Sarah',
-          lastName: 'Johnson',
-          role: 'Senior Software Architect',
-          department: 'Engineering',
-          bio: 'Expert in cloud architecture and system design with 12 years of experience',
-          email: 'sarah.johnson@kainos.com',
-          publishedDate: '2024-01-10',
-          lastUpdated: new Date().toISOString(),
-        };
-        content.set(id, { id, type: 'team-member', data: teamMember });
-      }
-      break;
-
-    case 'a blog article exists':
-      {
-        const id = 'blog-001';
-        const article: BlogArticle = {
-          id,
-          title: 'Best Practices in Contract Testing',
-          author: 'Mike Chen',
-          category: 'QA',
-          content: 'Contract testing enables teams to verify API compatibility without full end-to-end tests...',
-          tags: ['testing', 'contracts', 'pact', 'qa'],
-          publishedDate: '2024-02-01',
-          lastUpdated: new Date().toISOString(),
-        };
-        content.set(id, { id, type: 'blog-article', data: article });
-      }
-      break;
-
-    case 'no content exists':
-      content.clear();
-      break;
-
-    default:
-      break;
-  }
-}
-
-// Clear state function (for PACT setup/teardown)
-export function clearState(): void {
-  content.clear();
+// Dependency injection for testing
+// Allows tests to inject their own data store for state management
+export function setDataStore(store: DataStore): void {
+  dataStore = store;
 }
 
 // Start server (only if this file is run directly)
